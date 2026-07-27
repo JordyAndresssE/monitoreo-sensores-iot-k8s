@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: productor-sensor
+  namespace: logistica
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: productor-sensor
+  template:
+    metadata:
+      labels:
+        app: productor-sensor
+    spec:
+      containers:
+      - name: sensor
+        image: python:3.11-alpine
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          pip install --no-cache-dir redis
+          python -u -c '
+          import time, random, json, os, redis
+          from datetime import datetime
+
+          redis_host = os.getenv("REDIS_HOST", "redis-service")
+          redis_port = int(os.getenv("REDIS_PORT", 6379))
+          redis_pass = os.getenv("REDIS_PASSWORD")
+
+          print("Conectando a Redis...")
+          r = redis.Redis(host=redis_host, port=redis_port, password=redis_pass, decode_responses=True)
+
+          while True:
+              try:
+                  timestamp_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                  valor_rand = round(random.uniform(10.0, 90.0), 2)
+                  data = {
+                      "sensor_id": "rbt-01",
+                      "valor": valor_rand,
+                      "timestamp": timestamp_str
+                  }
+                  json_data = json.dumps(data)
+                  key = f"sensor:rbt-01:{int(time.time())}"
+                  r.set(key, json_data)
+                  print(f"[REGISTRADO] {key} -> {json_data}")
+              except Exception as e:
+                  print(f"[ERROR] Error al registrar dato: {e}")
+              time.sleep(3)
+          '
+        env:
+        - name: REDIS_HOST
+          value: "redis-service"
+        - name: REDIS_PORT
+          value: "6379"
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redis-secret
+              key: REDIS_PASSWORD
